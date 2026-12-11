@@ -95,9 +95,18 @@ def test_finds_true_counterparts(frames, catalogs, configs):
         assert (df.loc[matched, f"true_id_{name}"] == df.loc[matched, "true_id_A"]).all()
 
 
-def test_same_result_as_one_nway_call_on_whole_catalogs(frames, catalogs, configs):
-    """Splitting the sky into pixels must not change nway's answer."""
-    a, b, c = catalogs
+@pytest.mark.parametrize(
+    "partition_rows",
+    [(60, 150, 300), (300, 150, 60)],
+    ids=["primary_finest", "primary_coarsest"],
+)
+def test_same_result_as_one_nway_call_on_whole_catalogs(frames, configs, partition_rows):
+    """Splitting the sky into pixels must not change nway's answer.
+
+    With the coarsest primary, primary pixels are larger than the aligned
+    pixels and have to be split up by ``prepare_primary``.
+    """
+    a, b, c = (to_catalog(frame, name, rows) for frame, name, rows in zip(frames, "ABC", partition_rows))
     densities = [len(frame) for frame in frames]  # rows per deg^2 over the 1 deg^2 patch
 
     result = nway_crossmatch_catalogs(
@@ -143,6 +152,7 @@ def test_result_matches_meta(catalogs, configs):
     assert df.index.name == a.meta.index.name
     assert result.hc_structure.catalog_info.ra_column == "ra_A"
     assert result.name == "A_x_B_x_C"
+    assert result.hc_structure.moc == a.hc_structure.moc
 
 
 def test_keeps_primary_sky_not_covered_by_a_secondary(frames, configs):
@@ -170,3 +180,10 @@ def test_secondary_needs_margin(frames, catalogs, configs):
     c_no_margin = lsdb.from_dataframe(frames[2], catalog_name="C", margin_threshold=None)
     with pytest.raises(ValueError, match="needs a margin cache"):
         nway_crossmatch_catalogs(a, [b, c_no_margin], configs, radius_arcsec=RADIUS_ARCSEC)
+
+
+def test_secondary_margin_must_cover_radius(frames, catalogs, configs):
+    a, b, _ = catalogs
+    c_thin_margin = lsdb.from_dataframe(frames[2], catalog_name="C", margin_threshold=1)
+    with pytest.raises(ValueError, match="smaller than the 3 arcsec crossmatch radius"):
+        nway_crossmatch_catalogs(a, [b, c_thin_margin], configs, radius_arcsec=RADIUS_ARCSEC)

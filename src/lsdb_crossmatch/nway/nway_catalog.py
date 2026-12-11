@@ -74,6 +74,13 @@ def nway_crossmatch_catalogs(
         if secondary.margin is None:
             raise ValueError(f"Secondary catalog '{secondary.name}' needs a margin cache.")
 
+        margin_threshold = secondary.margin.hc_structure.catalog_info.margin_threshold
+        if margin_threshold < radius_arcsec:
+            raise ValueError(
+                f"Secondary catalog '{secondary.name}' has a {margin_threshold} arcsec margin, "
+                f"smaller than the {radius_arcsec} arcsec crossmatch radius."
+            )
+
     # Inputs in the order perform_nway_crossmatch expects:
     # [primary, secondary_1, margin_1, secondary_2, margin_2, ...]
     inputs = [primary]
@@ -114,8 +121,14 @@ def nway_crossmatch_catalogs(
         total_rows=None,
         default_columns=None,
     )
+
+    # With LEFT alignment the output covers the primary's sky. If unmatched rows
+    # are dropped this is an overestimate, which is still safe for LSDB to use.
     hc_catalog = primary.hc_structure.__class__(
-        catalog_info, alignment.pixel_tree, schema=get_arrow_schema(op.meta)
+        catalog_info,
+        alignment.pixel_tree,
+        schema=get_arrow_schema(op.meta),
+        moc=primary.hc_structure.moc,
     )
     return lsdb.Catalog(op, hc_catalog)
 
@@ -182,7 +195,6 @@ def perform_nway_crossmatch(*args, **kwargs) -> npd.NestedFrame:
     match_frames = [primary_df, *secondary_dfs]
 
     indices, extra = nway_crossmatch_pixel(match_frames, configs, aligned_pixel.order, *extra_args, **kwargs)
-    # return indices, extra  # temporary, until the output frame is built in step 4
     return _create_nway_crossmatch_df(match_frames, configs, indices, extra)
 
 
